@@ -49,3 +49,6 @@ canvas { display: block; }
 .times { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .times th { color: var(--muted); font-weight: 400; text-align: left; padding: 4px; border-bottom: 1px solid var(--line); }
 .times td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
+/* iOS Safari の日付欄は固有の最小幅を持ち、枠からはみ出すので抑える */
+input[type='date'] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; min-height: 44px; text-align: left; }
+input[type='date']::-webkit-date-and-time-value { text-align: left; }

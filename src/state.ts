@@ -1,5 +1,6 @@
 import { toJstYmd, type YMD } from './core/time';
 import type { ElevationResult } from './data/elevation';
+import type { Horizon } from './core/horizon';
 
 /** 確認用の公共の地点（個人宅は使わない） */
 export const PRESETS = [
@@ -13,6 +14,10 @@ export interface AppState {
   elevationStatus: 'idle' | 'loading' | 'ok' | 'error';
   elevationError?: string;
   date: YMD;
+  horizon: Horizon | null;
+  horizonStatus: 'idle' | 'loading' | 'computing' | 'ok' | 'error';
+  horizonProgress?: { done: number; total: number };
+  horizonError?: string;
 }
 
 type Listener = (s: AppState) => void;
@@ -23,6 +28,8 @@ class Store {
     elevation: null,
     elevationStatus: 'idle',
     date: toJstYmd(new Date()),
+    horizon: null,
+    horizonStatus: 'idle',
   };
   private listeners = new Set<Listener>();
   get(): AppState {

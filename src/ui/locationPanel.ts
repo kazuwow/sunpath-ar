@@ -1,20 +1,56 @@
+import { computeHorizon } from '../core/horizon';
 import { elevationAt } from '../data/elevation';
+import { HorizonDem } from '../data/demTileSet';
 import { getCurrentLocation } from '../sensors/location';
 import { PRESETS, store } from '../state';
 
 const fmt = (v: number, d: number) => v.toFixed(d);
 
-/** 地点を変えたら観測点の標高を DEM から取り直す */
+/** 地点を変えたら、観測点の標高と地平線を DEM から求め直す */
 export async function setPlace(name: string, lat: number, lon: number): Promise<void> {
-  store.set({ place: { name, lat, lon }, elevation: null, elevationStatus: 'loading', elevationError: undefined });
+  store.set({
+    place: { name, lat, lon },
+    elevation: null,
+    elevationStatus: 'loading',
+    elevationError: undefined,
+    horizon: null,
+    horizonStatus: 'idle',
+    horizonError: undefined,
+  });
+  const stale = () => {
+    const cur = store.get().place;
+    return cur.lat !== lat || cur.lon !== lon; // 途中で別の地点に変わった
+  };
+  let ground: number;
   try {
     const r = await elevationAt(lat, lon);
-    const cur = store.get().place;
-    if (cur.lat !== lat || cur.lon !== lon) return; // 途中で別の地点に変わった
-    if (r) store.set({ elevation: r, elevationStatus: 'ok' });
-    else store.set({ elevationStatus: 'error', elevationError: 'この地点の標高データがありません（海や国外など）' });
+    if (stale()) return;
+    if (!r) {
+      store.set({ elevationStatus: 'error', elevationError: 'この地点の標高データがありません（海や国外など）' });
+      return;
+    }
+    store.set({ elevation: r, elevationStatus: 'ok' });
+    ground = r.elevation;
   } catch (e) {
     store.set({ elevationStatus: 'error', elevationError: e instanceof Error ? e.message : String(e) });
+    return;
+  }
+  try {
+    const dem = new HorizonDem();
+    store.set({ horizonStatus: 'loading', horizonProgress: { done: 0, total: 0 } });
+    await dem.load(lat, lon, (p) => {
+      if (!stale()) store.set({ horizonProgress: p });
+    });
+    if (stale()) return;
+    store.set({ horizonStatus: 'computing' });
+    await new Promise((r) => setTimeout(r, 30)); // 「計算中」を画面に出してから計算する
+    const t0 = performance.now();
+    const horizon = computeHorizon({ lat, lon, groundElevation: ground, sampler: dem.sampler });
+    console.info(`horizon computed in ${Math.round(performance.now() - t0)} ms`);
+    if (stale()) return;
+    store.set({ horizon, horizonStatus: 'ok' });
+  } catch (e) {
+    if (!stale()) store.set({ horizonStatus: 'error', horizonError: e instanceof Error ? e.message : String(e) });
   }
 }
 

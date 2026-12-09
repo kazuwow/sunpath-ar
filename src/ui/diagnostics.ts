@@ -1,5 +1,9 @@
 import { lonLatToTilePixel } from '../core/geo';
 import { DEM_SOURCES, fetchDemTextTile, fetchDemTile, tileUrl } from '../data/demTiles';
+import { apparentElevation, computeHorizon, distanceAndAzimuth, horizonAt } from '../core/horizon';
+import { HorizonDem } from '../data/demTileSet';
+import { elevationAt } from '../data/elevation';
+import { CHECK_PEAKS } from '../data/peaks';
 
 /** 確認用の地点: 鬼石総合支所付近（公共の場所）。藤岡市ガイドブック記載の位置 */
 const TEST_POINT = { name: '鬼石総合支所付近', lat: 36 + 9 / 60 + 18 / 3600, lon: 139 + 3 / 60 + 40 / 3600 };
@@ -220,5 +224,43 @@ export function renderDiagnostics(root: HTMLElement): void {
     await video.play();
     const s = stream.getVideoTracks()[0].getSettings();
     cam.set('ok', `映像 ${s.width}×${s.height}、向き: ${s.facingMode ?? '不明'}\nもう一度押すとカメラを止めます`);
+  });
+
+  // 6. 山頂の検算
+  const pk = card(main, '6. 山頂の検算（地平線の計算）');
+  pk.set('idle', `${TEST_POINT.name}から見た既知の山頂の方位・仰角と、標高タイルから計算した地平線を比べます。`);
+  pk.button('山頂を検算する', async () => {
+    pk.set('run', '標高タイルを読み込み中…');
+    const ground = await elevationAt(TEST_POINT.lat, TEST_POINT.lon);
+    if (!ground) throw new Error('観測点の標高を取得できません');
+    const dem = new HorizonDem();
+    await dem.load(TEST_POINT.lat, TEST_POINT.lon, (p) => pk.set('run', `標高タイルを読み込み中… ${p.done} / ${p.total}`));
+    pk.set('run', '地平線を計算中…');
+    await new Promise((r) => setTimeout(r, 30));
+    const t0 = performance.now();
+    const hz = computeHorizon({ lat: TEST_POINT.lat, lon: TEST_POINT.lon, groundElevation: ground.elevation, sampler: dem.sampler });
+    const ms = Math.round(performance.now() - t0);
+    const lines = [`観測点の標高 ${fmt(ground.elevation, 1)} m（${ground.source.label}）＋目線1.5m、計算 ${ms} ms`, ''];
+    let matched = 0;
+    for (const p of CHECK_PEAKS) {
+      const { distance, azimuth } = distanceAndAzimuth(TEST_POINT.lat, TEST_POINT.lon, p.lat, p.lon);
+      const peakEl = apparentElevation(p.elevation, ground.elevation + 1.5, distance);
+      const h = horizonAt(hz, azimuth);
+      const hzDist = hz.distance[Math.round(azimuth / hz.azStep) % hz.distance.length];
+      const diff = h - peakEl;
+      const verdict =
+        Math.abs(diff) <= 0.3 && Math.abs(hzDist - distance) < 1500
+          ? '○ 山頂が稜線になっている'
+          : diff > 0.3
+            ? `× 手前の山（${fmt(hzDist / 1000, 1)} km先）に隠れる`
+            : '△ 一致しない';
+      if (verdict.startsWith('○')) matched++;
+      lines.push(
+        `${p.name}（${p.elevation} m、${fmt(distance / 1000, 1)} km）`,
+        `　方位 ${fmt(azimuth, 1)}°、山頂の仰角 ${fmt(peakEl)}° / 地平線 ${fmt(h)}°（差 ${diff >= 0 ? '+' : ''}${fmt(diff)}°）`,
+        `　${verdict}`,
+      );
+    }
+    pk.set(matched >= 2 ? 'ok' : 'warn', lines.join('\n'));
   });
 }

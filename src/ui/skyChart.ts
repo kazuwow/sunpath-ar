@@ -1,3 +1,4 @@
+import { horizonAt } from '../core/horizon';
 import { flatSunTimes, hourMarks, seasonDates, sunPath, sunPosition, type SunPoint } from '../core/sun';
 import { formatJstHm, formatYmd, parseYmd, type YMD } from '../core/time';
 import { store } from '../state';
@@ -15,7 +16,8 @@ export function renderSkyChart(parent: HTMLElement): void {
   el.className = 'card';
   el.innerHTML = `
     <h2>スカイチャート</h2>
-    <p class="hint">横軸が方位、縦軸が太陽の高さ（仰角）です。地平線は今は平らな線で、山の稜線は次の段階で入ります。</p>
+    <p class="hint">横軸が方位、縦軸が仰角です。茶色の部分が山（地形）で、その上の線が稜線です。</p>
+    <p class="detail horizon-status"></p>
     <label class="date">日付 <input type="date" /></label>
     <div class="chart-wrap"><canvas></canvas></div>
     <div class="legend"></div>
@@ -26,6 +28,7 @@ export function renderSkyChart(parent: HTMLElement): void {
   const dateIn = el.querySelector<HTMLInputElement>('input[type=date]')!;
   const legend = el.querySelector<HTMLDivElement>('.legend')!;
   const tbody = el.querySelector('tbody')!;
+  const hzStatus = el.querySelector<HTMLParagraphElement>('.horizon-status')!;
 
   dateIn.addEventListener('change', () => {
     const d = parseYmd(dateIn.value);
@@ -55,15 +58,12 @@ export function renderSkyChart(parent: HTMLElement): void {
     const ctx = canvas.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const padL = 30, padR = 8, padT = 10, padB = 24;
+    const padL = 30, padR = 20, padT = 10, padB = 24;
     const X = (az: number) => padL + ((az - AZ_MIN) / (AZ_MAX - AZ_MIN)) * (cssW - padL - padR);
     const Y = (alt: number) => padT + ((ALT_MAX - alt) / (ALT_MAX - ALT_MIN)) * (cssH - padT - padB);
 
     ctx.clearRect(0, 0, cssW, cssH);
     ctx.font = '11px -apple-system, sans-serif';
-    // 地面
-    ctx.fillStyle = '#2a2117';
-    ctx.fillRect(X(AZ_MIN), Y(0), X(AZ_MAX) - X(AZ_MIN), Y(ALT_MIN) - Y(0));
     // 目盛り
     ctx.strokeStyle = '#2c3845';
     ctx.lineWidth = 1;
@@ -80,10 +80,30 @@ export function renderSkyChart(parent: HTMLElement): void {
       ctx.beginPath(); ctx.moveTo(X(az), Y(ALT_MAX)); ctx.lineTo(X(az), Y(ALT_MIN)); ctx.stroke();
       ctx.fillText(name, X(az), Y(ALT_MIN) + 6);
     }
-    // 地平線（平ら）
+    // 地平線（地形）。計算前は平らな線
+    const hz = s.horizon;
+    const hzAlt = (az: number) => (hz ? horizonAt(hz, az) : 0);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(X(AZ_MIN), Y(ALT_MAX), X(AZ_MAX) - X(AZ_MIN), Y(ALT_MIN) - Y(ALT_MAX));
+    ctx.clip();
+    ctx.beginPath();
+    ctx.moveTo(X(AZ_MIN), Y(ALT_MIN));
+    for (let az = AZ_MIN; az <= AZ_MAX; az += 0.5) ctx.lineTo(X(az), Y(hzAlt(az)));
+    ctx.lineTo(X(AZ_MAX), Y(ALT_MIN));
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(92, 70, 45, 0.85)';
+    ctx.fill();
     ctx.strokeStyle = '#c9a36b';
     ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(X(AZ_MIN), Y(0)); ctx.lineTo(X(AZ_MAX), Y(0)); ctx.stroke();
+    ctx.beginPath();
+    for (let az = AZ_MIN; az <= AZ_MAX; az += 0.5) {
+      const x = X(az), y = Y(hzAlt(az));
+      if (az === AZ_MIN) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
 
     const clipTo = () => {
       ctx.save();
@@ -95,23 +115,56 @@ export function renderSkyChart(parent: HTMLElement): void {
     for (const sr of series) {
       const pts: SunPoint[] = sunPath(sr.ymd, lat, lon, 5, ALT_MIN);
       clipTo();
+      // 山に隠れている部分は薄く、見えている部分ははっきり描く
       ctx.strokeStyle = sr.color;
       ctx.lineWidth = sr.width;
+      ctx.globalAlpha = 0.3;
       ctx.beginPath();
       pts.forEach((p, i) => (i ? ctx.lineTo(X(p.az), Y(p.alt)) : ctx.moveTo(X(p.az), Y(p.alt))));
       ctx.stroke();
-      // 時刻マーク
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      let pen = false;
+      for (const p of pts) {
+        if (p.alt > hzAlt(p.az)) {
+          if (pen) ctx.lineTo(X(p.az), Y(p.alt));
+          else ctx.moveTo(X(p.az), Y(p.alt));
+          pen = true;
+        } else pen = false;
+      }
+      ctx.stroke();
+      // 時刻マーク（山に隠れている時刻は白抜き）
       ctx.fillStyle = sr.color;
-      for (const m of hourMarks(sr.ymd, lat, lon, 0)) {
-        ctx.beginPath(); ctx.arc(X(m.az), Y(m.alt), sr.labelHours ? 3.5 : 2.5, 0, Math.PI * 2); ctx.fill();
-        if (sr.labelHours) {
+      for (const m of hourMarks(sr.ymd, lat, lon, ALT_MIN)) {
+        const visible = m.alt > hzAlt(m.az);
+        ctx.beginPath();
+        ctx.arc(X(m.az), Y(m.alt), sr.labelHours ? 3.5 : 2.5, 0, Math.PI * 2);
+        if (visible) ctx.fill();
+        else {
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        if (sr.labelHours && m.alt > -1) {
           ctx.textAlign = 'center';
           ctx.textBaseline = 'bottom';
+          ctx.globalAlpha = visible ? 1 : 0.5;
           ctx.fillText(String(m.hour), X(m.az), Y(m.alt) - 5);
+          ctx.globalAlpha = 1;
         }
       }
       ctx.restore();
     }
+
+    hzStatus.textContent =
+      s.horizonStatus === 'loading'
+        ? `山の稜線を計算するため標高タイルを読み込み中… ${s.horizonProgress?.done ?? 0} / ${s.horizonProgress?.total ?? 0}`
+        : s.horizonStatus === 'computing'
+          ? '山の稜線を計算中…'
+          : s.horizonStatus === 'error'
+            ? `稜線を計算できませんでした: ${s.horizonError}`
+            : s.horizonStatus === 'ok'
+              ? ''
+              : '稜線は地点の標高を取得したあとに計算します';
 
     legend.innerHTML = series
       .map((sr) => `<span><i style="background:${sr.color}"></i>${sr.label}</span>`)
