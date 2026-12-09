@@ -1,4 +1,5 @@
 import { decodeTile } from '../core/demDecode';
+import { decodePng } from '../core/pngDecode';
 
 /** 地理院 標高タイルの種類（精度の高い順に試す） */
 export interface DemSource {
@@ -24,16 +25,19 @@ export function tileUrl(src: DemSource, z: number, x: number, y: number): string
 }
 
 export type FetchOutcome =
-  | { kind: 'ok'; heights: Float32Array }
+  | { kind: 'ok'; heights: Float32Array; rgba: Uint8ClampedArray }
   | { kind: 'not-found'; status: number }
   | { kind: 'cors-blocked' }
   | { kind: 'network-error'; message: string };
 
+export type Decoder = 'js' | 'canvas';
+
 /**
  * PNG タイルを取得して標高配列にする。
- * canvas の色変換で画素値が変わらないよう colorSpaceConversion: 'none' を指定する。
+ * 既定は canvas を使わない自前デコード（ブラウザの色管理で画素値が変わるのを避ける）。
+ * 'canvas' は診断での比較用。
  */
-export async function fetchDemTile(url: string): Promise<FetchOutcome> {
+export async function fetchDemTile(url: string, decoder: Decoder = 'js'): Promise<FetchOutcome> {
   let res: Response;
   try {
     res = await fetch(url, { mode: 'cors' });
@@ -48,8 +52,8 @@ export async function fetchDemTile(url: string): Promise<FetchOutcome> {
   }
   if (!res.ok) return { kind: 'not-found', status: res.status };
   const blob = await res.blob();
-  const rgba = await blobToRgba(blob);
-  return { kind: 'ok', heights: decodeTile(rgba, 256) };
+  const rgba = decoder === 'js' ? (await decodePng(await blob.arrayBuffer())).rgba : await blobToRgba(blob);
+  return { kind: 'ok', heights: decodeTile(rgba, 256), rgba };
 }
 
 async function blobToRgba(blob: Blob): Promise<Uint8ClampedArray> {

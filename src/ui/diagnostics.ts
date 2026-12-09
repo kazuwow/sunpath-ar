@@ -87,25 +87,45 @@ export function renderDiagnostics(root: HTMLElement): void {
         lines.push(`× ${src.label} z${z}: 通信エラー`);
       }
     }
-    // PNG のデコードがテキスト版と一致するか（DEM10B z14 の全画素で比較）
+    // PNG のデコード結果を、テキスト版（同じ DEM10B z14 タイル）と全画素で比べる。
+    // 自前デコードと canvas デコードの両方を比べ、ずれの原因が canvas かデータかを切り分ける
     const z = 14;
     const t = lonLatToTilePixel(TEST_POINT.lat, TEST_POINT.lon, z);
-    const png = await fetchDemTile(tileUrl(DEM_SOURCES[3], z, t.tx, t.ty));
-    const txt = await fetchDemTextTile(z, t.tx, t.ty).catch(() => null);
+    const url = tileUrl(DEM_SOURCES[3], z, t.tx, t.ty);
+    const [js, cv, txt] = await Promise.all([
+      fetchDemTile(url, 'js').catch((e) => ({ kind: 'network-error' as const, message: String(e) })),
+      fetchDemTile(url, 'canvas').catch((e) => ({ kind: 'network-error' as const, message: String(e) })),
+      fetchDemTextTile(z, t.tx, t.ty).catch(() => null),
+    ]);
     let decodeOk = false;
-    if (png.kind === 'ok' && txt) {
-      let maxDiff = 0;
-      let nanMismatch = 0;
-      for (let i = 0; i < txt.length; i++) {
-        const a = png.heights[i];
-        const b = txt[i];
-        if (Number.isNaN(a) !== Number.isNaN(b)) nanMismatch++;
-        else if (!Number.isNaN(a)) maxDiff = Math.max(maxDiff, Math.abs(a - b));
+    const compare = (a: Float32Array, b: Float32Array) => {
+      let maxDiff = 0, maxIdx = -1, diffCount = 0, nanMismatch = 0;
+      for (let i = 0; i < a.length; i++) {
+        if (Number.isNaN(a[i]) !== Number.isNaN(b[i])) { nanMismatch++; continue; }
+        if (Number.isNaN(a[i])) continue;
+        const d = Math.abs(a[i] - b[i]);
+        if (d > 0.011) diffCount++;
+        if (d > maxDiff) { maxDiff = d; maxIdx = i; }
       }
-      decodeOk = maxDiff < 0.011 && nanMismatch === 0;
-      lines.push(`PNGとテキスト版の比較（65,536画素）: 最大差 ${fmt(maxDiff)} m、無効値の不一致 ${nanMismatch} 画素 → ${decodeOk ? '一致' : '不一致'}`);
+      return { maxDiff, maxIdx, diffCount, nanMismatch };
+    };
+    if (js.kind === 'ok' && cv.kind === 'ok') {
+      const c = compare(js.heights, cv.heights);
+      lines.push(`自前デコード と canvas: ずれた画素 ${c.diffCount}、最大差 ${fmt(c.maxDiff)} m`);
     } else {
-      lines.push('PNGとテキスト版の比較: 取得できず');
+      lines.push(`自前デコード: ${js.kind === 'ok' ? 'OK' : js.kind}、canvas: ${cv.kind === 'ok' ? 'OK' : cv.kind}`);
+    }
+    if (js.kind === 'ok' && txt) {
+      const c = compare(js.heights, txt);
+      decodeOk = c.diffCount === 0 && c.nanMismatch === 0;
+      lines.push(`自前デコード と テキスト版: ずれた画素 ${c.diffCount} / 65,536、最大差 ${fmt(c.maxDiff)} m、無効値の不一致 ${c.nanMismatch}`);
+      if (c.maxIdx >= 0 && c.diffCount > 0) {
+        const i = c.maxIdx;
+        const rgb = `(${js.rgba[i * 4]},${js.rgba[i * 4 + 1]},${js.rgba[i * 4 + 2]})`;
+        lines.push(`　最大差の画素 x=${i % 256}, y=${Math.floor(i / 256)}: PNG ${fmt(js.heights[i])} m ${rgb} / テキスト ${fmt(txt[i])} m`);
+      }
+    } else {
+      lines.push('テキスト版との比較: 取得できず');
     }
     lines.push('', `地理院地図で同じ地点の標高を確かめる: https://maps.gsi.go.jp/#17/${fmt(TEST_POINT.lat, 6)}/${fmt(TEST_POINT.lon, 6)}/`);
     const status: Status = cors ? 'ng' : anyOk && decodeOk ? 'ok' : anyOk ? 'warn' : 'ng';
