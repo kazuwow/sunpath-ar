@@ -28,3 +28,24 @@ button:disabled { opacity: 0.5; }
 video { width: 100%; margin-top: 10px; border-radius: 8px; background: #000; }
 footer { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); background: rgba(16, 21, 28, 0.92); font-size: 12px; color: var(--muted); text-align: center; border-top: 1px solid var(--line); }
 footer a { color: var(--muted); }
+a { color: var(--accent); }
+.card h2 + p { margin-top: 6px; }
+.place-name { font-weight: 600; margin: 8px 0 0; }
+.row { display: flex; gap: 8px; }
+.row > * { flex: 1; }
+button.secondary { background: var(--line); color: var(--text); }
+details { margin-top: 10px; }
+summary { color: var(--accent); font-size: 14px; }
+label { font-size: 13px; color: var(--muted); display: block; }
+input { display: block; width: 100%; margin-top: 4px; padding: 10px; font-size: 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.inputs { margin-top: 8px; }
+.hint { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+.err { color: var(--ng); }
+.date { margin-top: 8px; }
+.chart-wrap { margin-top: 10px; }
+canvas { display: block; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.legend i, .times i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+.times { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.times th { color: var(--muted); font-weight: 400; text-align: left; padding: 4px; border-bottom: 1px solid var(--line); }
+.times td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
