@@ -111,14 +111,15 @@ export function renderDiagnostics(root: HTMLElement): void {
     };
     if (js.kind === 'ok' && cv.kind === 'ok') {
       const c = compare(js.heights, cv.heights);
-      lines.push(`自前デコード と canvas: ずれた画素 ${c.diffCount}、最大差 ${fmt(c.maxDiff)} m`);
+      decodeOk = c.diffCount === 0 && c.nanMismatch === 0;
+      lines.push(`自前デコード と canvas: ずれた画素 ${c.diffCount}、最大差 ${fmt(c.maxDiff)} m → ${decodeOk ? '一致' : '不一致'}`);
     } else {
       lines.push(`自前デコード: ${js.kind === 'ok' ? 'OK' : js.kind}、canvas: ${cv.kind === 'ok' ? 'OK' : cv.kind}`);
     }
     if (js.kind === 'ok' && txt) {
       const c = compare(js.heights, txt);
-      decodeOk = c.diffCount === 0 && c.nanMismatch === 0;
-      lines.push(`自前デコード と テキスト版: ずれた画素 ${c.diffCount} / 65,536、最大差 ${fmt(c.maxDiff)} m、無効値の不一致 ${c.nanMismatch}`);
+      // テキスト版は PNG 版と元データの版が異なり、数m以内の差が出ることがある（参考値）
+      lines.push(`（参考）自前デコード と テキスト版: ずれた画素 ${c.diffCount} / 65,536、最大差 ${fmt(c.maxDiff)} m、無効値の不一致 ${c.nanMismatch}`);
       if (c.maxIdx >= 0 && c.diffCount > 0) {
         const i = c.maxIdx;
         const rgb = `(${js.rgba[i * 4]},${js.rgba[i * 4 + 1]},${js.rgba[i * 4 + 2]})`;
