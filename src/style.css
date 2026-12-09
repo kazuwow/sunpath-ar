@@ -53,3 +53,8 @@ canvas { display: block; }
 input[type='date'] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; min-height: 44px; text-align: left; }
 input[type='date']::-webkit-date-and-time-value { text-align: left; }
 select { display: block; width: 100%; margin-top: 10px; padding: 10px; font-size: 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.summary-date { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.big { font-size: 17px; margin: 4px 0 0; }
+.big b { color: var(--accent); }
+.times tr.em td, .times tr.em th { color: var(--text); font-weight: 600; }
+.times tbody th { text-align: left; font-weight: 400; color: var(--muted); padding: 6px 4px; border-bottom: 1px solid var(--line); }

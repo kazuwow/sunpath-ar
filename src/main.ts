@@ -3,6 +3,7 @@ import { renderAttribution } from './ui/attribution';
 import { renderDiagnostics } from './ui/diagnostics';
 import { renderLocationPanel, setPlace } from './ui/locationPanel';
 import { renderSkyChart } from './ui/skyChart';
+import { renderSummary } from './ui/summary';
 import { store } from './state';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -14,6 +15,7 @@ function renderHome(): void {
   app.appendChild(main);
   renderLocationPanel(main);
   renderSkyChart(main);
+  renderSummary(main);
   const p = store.get().place;
   void setPlace(p.name, p.lat, p.lon);
 }
