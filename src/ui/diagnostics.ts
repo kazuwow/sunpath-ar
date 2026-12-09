@@ -1,6 +1,6 @@
 import { lonLatToTilePixel } from '../core/geo';
 import { DEM_SOURCES, fetchDemTextTile, fetchDemTile, tileUrl } from '../data/demTiles';
-import { apparentElevation, computeHorizon, destination, distanceAndAzimuth, horizonAt } from '../core/horizon';
+import { apparentElevation, computeHorizon, DEFAULT_BANDS, destination, distanceAndAzimuth, horizonAt } from '../core/horizon';
 import { HorizonDem } from '../data/demTileSet';
 import { elevationAt } from '../data/elevation';
 import { CHECK_PEAKS } from '../data/peaks';
@@ -246,12 +246,17 @@ export function renderDiagnostics(root: HTMLElement): void {
     const ground = await elevationAt(P.lat, P.lon);
     if (!ground) throw new Error('観測点の標高を取得できません');
     const dem = new HorizonDem();
-    await dem.load(P.lat, P.lon, (p) => pk.set('run', `標高タイルを読み込み中… ${p.done} / ${p.total}`));
+    // 検算では 60km 先までの山を対象にする（アプリ本体の地平線は 25km まで）
+    await dem.load(P.lat, P.lon, (p) => pk.set('run', `標高タイルを読み込み中… ${p.done} / ${p.total}`), 60_000);
     pk.set('run', '地平線を計算中…');
     await new Promise((r) => setTimeout(r, 30));
     const t0 = performance.now();
     const hz = computeHorizon({ lat: P.lat, lon: P.lon, groundElevation: ground.elevation, sampler: dem.sampler });
     const ms = Math.round(performance.now() - t0);
+    const hzFar = computeHorizon({
+      lat: P.lat, lon: P.lon, groundElevation: ground.elevation, sampler: dem.sampler,
+      bands: [...DEFAULT_BANDS, { until: 60_000, step: 250 }],
+    });
     const near = computeHorizon({ lat: P.lat, lon: P.lon, groundElevation: ground.elevation, sampler: dem.sampler, minDistance: 20, azStep: 45 });
     const lines = [
       `${P.name}（北緯 ${fmt(P.lat, 5)}°、東経 ${fmt(P.lon, 5)}°）`,
@@ -278,8 +283,9 @@ export function renderDiagnostics(root: HTMLElement): void {
     for (const p of CHECK_PEAKS) {
       const { distance, azimuth } = distanceAndAzimuth(P.lat, P.lon, p.lat, p.lon);
       const peakEl = apparentElevation(p.elevation, ground.elevation + 1.5, distance);
-      const h = horizonAt(hz, azimuth);
-      const hzDist = hz.distance[Math.round(azimuth / hz.azStep) % hz.distance.length];
+      if (distance > 60_000) continue;
+      const h = horizonAt(hzFar, azimuth);
+      const hzDist = hzFar.distance[Math.round(azimuth / hzFar.azStep) % hzFar.distance.length];
       const diff = h - peakEl;
       const verdict =
         Math.abs(diff) <= 0.3 && Math.abs(hzDist - distance) < 1500

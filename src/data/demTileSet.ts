@@ -84,13 +84,17 @@ export class HorizonDem {
   nearFallback = new TileLayer(14);
   mid = new TileLayer(12);
   far = new TileLayer(10);
+  /** 検算用: 25km より先（〜60km）。z9 の DEM10B */
+  veryFar = new TileLayer(9);
 
-  async load(lat: number, lon: number, onProgress?: (p: LoadProgress) => void): Promise<void> {
+  async load(lat: number, lon: number, onProgress?: (p: LoadProgress) => void, maxDistance = 25_000): Promise<void> {
     type Job = { layer: TileLayer; tx: number; ty: number; chain: DemSource[] };
     const jobs: Job[] = [];
     for (const [tx, ty] of this.near.tilesInRadius(lat, lon, 3_000)) jobs.push({ layer: this.near, tx, ty, chain: [src('dem5a'), src('dem5b'), src('dem5c')] });
     for (const [tx, ty] of this.mid.tilesInRadius(lat, lon, 10_000)) jobs.push({ layer: this.mid, tx, ty, chain: [src('dem10b')] });
     for (const [tx, ty] of this.far.tilesInRadius(lat, lon, 25_000)) jobs.push({ layer: this.far, tx, ty, chain: [src('dem10b')] });
+    if (maxDistance > 25_000)
+      for (const [tx, ty] of this.veryFar.tilesInRadius(lat, lon, maxDistance)) jobs.push({ layer: this.veryFar, tx, ty, chain: [src('dem10b')] });
     let done = 0;
     let total = jobs.length;
     onProgress?.({ done, total });
@@ -127,7 +131,7 @@ export class HorizonDem {
       for (const v of l.tiles.values()) v ? ok++ : miss++;
       return `${name} z${l.z}: ${ok}枚（未整備 ${miss}）`;
     };
-    return [f('近距離', this.near), f('近距離の代替', this.nearFallback), f('中距離', this.mid), f('遠距離', this.far)].join('\n');
+    return [f('近距離', this.near), f('近距離の代替', this.nearFallback), f('中距離', this.mid), f('遠距離', this.far), f('検算用の遠距離', this.veryFar)].join('\n');
   }
 
   /** computeHorizon に渡す標高関数 */
@@ -142,6 +146,7 @@ export class HorizonDem {
       const v = this.mid.sample(lat, lon);
       if (Number.isFinite(v)) return v;
     }
-    return this.far.sample(lat, lon);
+    if (distance <= 25_000) return this.far.sample(lat, lon);
+    return this.veryFar.sample(lat, lon);
   };
 }
