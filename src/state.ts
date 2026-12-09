@@ -5,6 +5,8 @@ import type { Horizon } from './core/horizon';
 /** 確認用の公共の地点（個人宅は使わない） */
 export const PRESETS = [
   { name: '鬼石総合支所付近', lat: 36 + 9 / 60 + 18 / 3600, lon: 139 + 3 / 60 + 40 / 3600 },
+  // 桜山公園（藤岡市三波川、公共の公園）。座標は観光案内の地図の位置
+  { name: '桜山公園付近', lat: 36.165349, lon: 139.02126 },
 ];
 
 export interface AppState {

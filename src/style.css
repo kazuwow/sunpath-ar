@@ -52,3 +52,4 @@ canvas { display: block; }
 /* iOS Safari の日付欄は固有の最小幅を持ち、枠からはみ出すので抑える */
 input[type='date'] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; min-height: 44px; text-align: left; }
 input[type='date']::-webkit-date-and-time-value { text-align: left; }
+select { display: block; width: 100%; margin-top: 10px; padding: 10px; font-size: 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }

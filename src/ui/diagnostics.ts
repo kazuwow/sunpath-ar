@@ -1,9 +1,11 @@
 import { lonLatToTilePixel } from '../core/geo';
 import { DEM_SOURCES, fetchDemTextTile, fetchDemTile, tileUrl } from '../data/demTiles';
-import { apparentElevation, computeHorizon, distanceAndAzimuth, horizonAt } from '../core/horizon';
+import { apparentElevation, computeHorizon, destination, distanceAndAzimuth, horizonAt } from '../core/horizon';
 import { HorizonDem } from '../data/demTileSet';
 import { elevationAt } from '../data/elevation';
 import { CHECK_PEAKS } from '../data/peaks';
+import { getCurrentLocation } from '../sensors/location';
+import { PRESETS } from '../state';
 
 /** 確認用の地点: 鬼石総合支所付近（公共の場所）。藤岡市ガイドブック記載の位置 */
 const TEST_POINT = { name: '鬼石総合支所付近', lat: 36 + 9 / 60 + 18 / 3600, lon: 139 + 3 / 60 + 40 / 3600 };
@@ -228,23 +230,41 @@ export function renderDiagnostics(root: HTMLElement): void {
 
   // 6. 山頂の検算
   const pk = card(main, '6. 山頂の検算（地平線の計算）');
-  pk.set('idle', `${TEST_POINT.name}から見た既知の山頂の方位・仰角と、標高タイルから計算した地平線を比べます。`);
+  pk.set('idle', '選んだ地点から見た既知の山頂の方位・仰角と、標高タイルから計算した地平線を比べます。');
+  const sel = document.createElement('select');
+  sel.innerHTML =
+    PRESETS.map((p, i) => `<option value="${i}">${p.name}</option>`).join('') + '<option value="gps">現在地（GPS）</option>';
+  pk.el.querySelector('.detail')!.after(sel);
   pk.button('山頂を検算する', async () => {
+    let P: { name: string; lat: number; lon: number };
+    if (sel.value === 'gps') {
+      pk.set('run', '現在地を取得中…');
+      const c = await getCurrentLocation();
+      P = { name: `現在地（±${Math.round(c.accuracy)}m）`, lat: c.latitude, lon: c.longitude };
+    } else P = PRESETS[Number(sel.value)];
     pk.set('run', '標高タイルを読み込み中…');
-    const ground = await elevationAt(TEST_POINT.lat, TEST_POINT.lon);
+    const ground = await elevationAt(P.lat, P.lon);
     if (!ground) throw new Error('観測点の標高を取得できません');
     const dem = new HorizonDem();
-    await dem.load(TEST_POINT.lat, TEST_POINT.lon, (p) => pk.set('run', `標高タイルを読み込み中… ${p.done} / ${p.total}`));
+    await dem.load(P.lat, P.lon, (p) => pk.set('run', `標高タイルを読み込み中… ${p.done} / ${p.total}`));
     pk.set('run', '地平線を計算中…');
     await new Promise((r) => setTimeout(r, 30));
     const t0 = performance.now();
-    const hz = computeHorizon({ lat: TEST_POINT.lat, lon: TEST_POINT.lon, groundElevation: ground.elevation, sampler: dem.sampler });
+    const hz = computeHorizon({ lat: P.lat, lon: P.lon, groundElevation: ground.elevation, sampler: dem.sampler });
     const ms = Math.round(performance.now() - t0);
-    const near = computeHorizon({ lat: TEST_POINT.lat, lon: TEST_POINT.lon, groundElevation: ground.elevation, sampler: dem.sampler, minDistance: 20, azStep: 45 });
+    const near = computeHorizon({ lat: P.lat, lon: P.lon, groundElevation: ground.elevation, sampler: dem.sampler, minDistance: 20, azStep: 45 });
     const lines = [
+      `${P.name}（北緯 ${fmt(P.lat, 5)}°、東経 ${fmt(P.lon, 5)}°）`,
       `観測点の標高 ${fmt(ground.elevation, 1)} m（${ground.source.label}）＋目線1.5m、計算 ${ms} ms`,
-      `近距離タイルでの観測点の標高 ${fmt(dem.near.sample(TEST_POINT.lat, TEST_POINT.lon), 1)} m`,
+      `近距離タイルでの観測点の標高 ${fmt(dem.near.sample(P.lat, P.lon), 1)} m`,
       dem.stats(),
+      '',
+      `西（270°）方向の地形断面: ${[0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5]
+        .map((km) => {
+          const q = destination(P.lat, P.lon, 270, km * 1000);
+          return `${km}km ${fmt(dem.sampler(q.lat, q.lon, km * 1000), 0)}m`;
+        })
+        .join('、')}`,
       '',
       '8方位の地平線（100m より先／20m から見た場合）:',
       ...['北', '北東', '東', '南東', '南', '南西', '西', '北西'].map((n, i) => {
@@ -256,7 +276,7 @@ export function renderDiagnostics(root: HTMLElement): void {
     ];
     let matched = 0;
     for (const p of CHECK_PEAKS) {
-      const { distance, azimuth } = distanceAndAzimuth(TEST_POINT.lat, TEST_POINT.lon, p.lat, p.lon);
+      const { distance, azimuth } = distanceAndAzimuth(P.lat, P.lon, p.lat, p.lon);
       const peakEl = apparentElevation(p.elevation, ground.elevation + 1.5, distance);
       const h = horizonAt(hz, azimuth);
       const hzDist = hz.distance[Math.round(azimuth / hz.azStep) % hz.distance.length];
