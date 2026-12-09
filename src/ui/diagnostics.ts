@@ -1,0 +1,203 @@
+import { lonLatToTilePixel } from '../core/geo';
+import { DEM_SOURCES, fetchDemTextTile, fetchDemTile, tileUrl } from '../data/demTiles';
+
+/** 確認用の地点: 鬼石総合支所付近（公共の場所）。藤岡市ガイドブック記載の位置 */
+const TEST_POINT = { name: '鬼石総合支所付近', lat: 36 + 9 / 60 + 18 / 3600, lon: 139 + 3 / 60 + 40 / 3600 };
+
+type Status = 'idle' | 'ok' | 'ng' | 'warn' | 'run';
+const STATUS_TEXT: Record<Status, string> = { idle: '未確認', ok: 'OK', ng: 'NG', warn: '注意', run: '確認中…' };
+
+interface Card {
+  el: HTMLElement;
+  set(status: Status, detail?: string): void;
+  button(label: string, onClick: () => Promise<void> | void): HTMLButtonElement;
+}
+
+function card(parent: HTMLElement, title: string): Card {
+  const el = document.createElement('section');
+  el.className = 'card';
+  el.innerHTML = `<h2><span></span><span class="badge"></span></h2><p class="detail"></p>`;
+  el.querySelector('h2 span')!.textContent = title;
+  const badge = el.querySelector<HTMLSpanElement>('.badge')!;
+  const detail = el.querySelector<HTMLParagraphElement>('.detail')!;
+  parent.appendChild(el);
+  const c: Card = {
+    el,
+    set(status, text) {
+      badge.className = `badge ${status === 'run' ? '' : status}`;
+      badge.textContent = STATUS_TEXT[status];
+      if (text !== undefined) detail.textContent = text;
+    },
+    button(label, onClick) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          await onClick();
+        } catch (e) {
+          c.set('ng', `エラー: ${e instanceof Error ? e.message : String(e)}`);
+        } finally {
+          b.disabled = false;
+        }
+      });
+      el.appendChild(b);
+      return b;
+    },
+  };
+  c.set('idle', '');
+  return c;
+}
+
+const fmt = (v: number, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+
+export function renderDiagnostics(root: HTMLElement): void {
+  const main = document.createElement('main');
+  main.innerHTML = `<h1>日照AR 診断ページ</h1>
+<p class="lead">この端末で、カメラ・位置情報・向きセンサー・国土地理院の標高タイルが使えるかを確認します。位置情報はこの画面に表示するだけで、どこにも送信しません。</p>`;
+  root.appendChild(main);
+
+  // 1. HTTPS
+  const https = card(main, '1. HTTPS（安全な接続）');
+  if (window.isSecureContext) https.set('ok', `${location.origin} で開いています`);
+  else https.set('ng', 'HTTPS ではないため、カメラ・位置情報・センサーが使えません');
+
+  // 2. 標高タイル
+  const dem = card(main, '2. 国土地理院 標高タイル');
+  dem.set('idle', `${TEST_POINT.name}（北緯${fmt(TEST_POINT.lat, 4)}°、東経${fmt(TEST_POINT.lon, 4)}°）の標高を、各種類のタイルから読み取ります。`);
+  dem.button('標高タイルを確認する', async () => {
+    dem.set('run', '取得中…');
+    const lines: string[] = [];
+    let anyOk = false;
+    let cors = false;
+    for (const src of DEM_SOURCES) {
+      const z = src.maxZoom;
+      const t = lonLatToTilePixel(TEST_POINT.lat, TEST_POINT.lon, z);
+      const r = await fetchDemTile(tileUrl(src, z, t.tx, t.ty));
+      if (r.kind === 'ok') {
+        anyOk = true;
+        const h = r.heights[Math.floor(t.py) * 256 + Math.floor(t.px)];
+        lines.push(`○ ${src.label} z${z}: ${fmt(h)} m`);
+      } else if (r.kind === 'not-found') {
+        lines.push(`－ ${src.label} z${z}: この地点は未整備（HTTP ${r.status}）`);
+      } else if (r.kind === 'cors-blocked') {
+        cors = true;
+        lines.push(`× ${src.label} z${z}: 届いたが画素を読めない（CORS）`);
+      } else {
+        lines.push(`× ${src.label} z${z}: 通信エラー`);
+      }
+    }
+    // PNG のデコードがテキスト版と一致するか（DEM10B z14 の全画素で比較）
+    const z = 14;
+    const t = lonLatToTilePixel(TEST_POINT.lat, TEST_POINT.lon, z);
+    const png = await fetchDemTile(tileUrl(DEM_SOURCES[3], z, t.tx, t.ty));
+    const txt = await fetchDemTextTile(z, t.tx, t.ty).catch(() => null);
+    let decodeOk = false;
+    if (png.kind === 'ok' && txt) {
+      let maxDiff = 0;
+      let nanMismatch = 0;
+      for (let i = 0; i < txt.length; i++) {
+        const a = png.heights[i];
+        const b = txt[i];
+        if (Number.isNaN(a) !== Number.isNaN(b)) nanMismatch++;
+        else if (!Number.isNaN(a)) maxDiff = Math.max(maxDiff, Math.abs(a - b));
+      }
+      decodeOk = maxDiff < 0.011 && nanMismatch === 0;
+      lines.push(`PNGとテキスト版の比較（65,536画素）: 最大差 ${fmt(maxDiff)} m、無効値の不一致 ${nanMismatch} 画素 → ${decodeOk ? '一致' : '不一致'}`);
+    } else {
+      lines.push('PNGとテキスト版の比較: 取得できず');
+    }
+    lines.push('', `地理院地図で同じ地点の標高を確かめる: https://maps.gsi.go.jp/#17/${fmt(TEST_POINT.lat, 6)}/${fmt(TEST_POINT.lon, 6)}/`);
+    const status: Status = cors ? 'ng' : anyOk && decodeOk ? 'ok' : anyOk ? 'warn' : 'ng';
+    dem.set(status, lines.join('\n'));
+  });
+
+  // 3. 位置情報
+  const loc = card(main, '3. 位置情報（GPS）');
+  if (!('geolocation' in navigator)) loc.set('ng', 'この端末・ブラウザでは位置情報が使えません');
+  loc.button('現在地を取得する', async () => {
+    loc.set('run', '取得中…（許可を求められたら「許可」）');
+    const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
+      navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }),
+    ).catch((e: GeolocationPositionError) => {
+      throw new Error(e.code === 1 ? '位置情報が許可されていません（設定 > プライバシー > 位置情報サービス > Safari）' : e.message);
+    });
+    const c = pos.coords;
+    loc.set(
+      'ok',
+      `緯度 ${fmt(c.latitude, 5)}°、経度 ${fmt(c.longitude, 5)}°\n精度 ±${fmt(c.accuracy, 0)} m` +
+        (c.altitude !== null ? `\nGPS高度 ${fmt(c.altitude, 0)} m（±${fmt(c.altitudeAccuracy ?? NaN, 0)} m、参考値）` : ''),
+    );
+  });
+
+  // 4. 向きセンサー
+  const ori = card(main, '4. 向きセンサー（方位・傾き）');
+  ori.set('idle', 'ボタンを押したあと、スマホを水平にゆっくり回してください。');
+  ori.button('センサーを許可して確認する', async () => {
+    type IOSOrientation = typeof DeviceOrientationEvent & { requestPermission?: () => Promise<'granted' | 'denied'> };
+    const DOE = window.DeviceOrientationEvent as IOSOrientation | undefined;
+    if (!DOE) {
+      ori.set('ng', 'この端末・ブラウザでは向きセンサーが使えません');
+      return;
+    }
+    if (typeof DOE.requestPermission === 'function') {
+      const r = await DOE.requestPermission();
+      if (r !== 'granted') {
+        ori.set('ng', 'センサーが許可されませんでした。Safari を一度閉じて開き直し、もう一度押してください');
+        return;
+      }
+    }
+    let got = false;
+    const show = (source: string, heading: number | null, e: DeviceOrientationEvent, accuracy?: number) => {
+      got = true;
+      ori.set(
+        heading === null ? 'warn' : 'ok',
+        `取得元: ${source}\n方位（磁北基準）: ${heading === null ? '取得できず' : fmt(heading, 1) + '°'}` +
+          (accuracy !== undefined ? `（精度 ±${fmt(accuracy, 0)}°）` : '') +
+          `\n前後の傾き beta: ${fmt(e.beta ?? NaN, 1)}°\n左右の傾き gamma: ${fmt(e.gamma ?? NaN, 1)}°`,
+      );
+    };
+    type IOSEvent = DeviceOrientationEvent & { webkitCompassHeading?: number; webkitCompassAccuracy?: number };
+    window.addEventListener('deviceorientation', (e: IOSEvent) => {
+      if (typeof e.webkitCompassHeading === 'number') show('iOS（webkitCompassHeading）', e.webkitCompassHeading, e, e.webkitCompassAccuracy);
+    });
+    window.addEventListener('deviceorientationabsolute' as 'deviceorientation', (e: DeviceOrientationEvent) => {
+      if (e.alpha !== null) show('Android（deviceorientationabsolute）', (360 - e.alpha) % 360, e);
+    });
+    ori.set('run', 'センサーの値を待っています…');
+    await new Promise((r) => setTimeout(r, 3000));
+    if (!got) ori.set('ng', '3秒待っても方位が届きませんでした（PCや一部の端末では使えません）');
+  });
+
+  // 5. カメラ
+  const cam = card(main, '5. 背面カメラ');
+  let stream: MediaStream | null = null;
+  const video = document.createElement('video');
+  video.playsInline = true;
+  video.muted = true;
+  video.hidden = true;
+  cam.el.appendChild(video);
+  cam.button('カメラを確認する', async () => {
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+      video.hidden = true;
+      cam.set('idle', 'カメラを止めました');
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      cam.set('ng', 'この端末・ブラウザではカメラが使えません');
+      return;
+    }
+    cam.set('run', '起動中…（許可を求められたら「許可」）');
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false,
+    });
+    video.srcObject = stream;
+    video.hidden = false;
+    await video.play();
+    const s = stream.getVideoTracks()[0].getSettings();
+    cam.set('ok', `映像 ${s.width}×${s.height}、向き: ${s.facingMode ?? '不明'}\nもう一度押すとカメラを止めます`);
+  });
+}
