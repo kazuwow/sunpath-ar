@@ -120,6 +120,16 @@ export class HorizonDem {
     });
   }
 
+  /** 診断用: 各層で読み込めたタイル数と未整備のタイル数 */
+  stats(): string {
+    const f = (name: string, l: TileLayer) => {
+      let ok = 0, miss = 0;
+      for (const v of l.tiles.values()) v ? ok++ : miss++;
+      return `${name} z${l.z}: ${ok}枚（未整備 ${miss}）`;
+    };
+    return [f('近距離', this.near), f('近距離の代替', this.nearFallback), f('中距離', this.mid), f('遠距離', this.far)].join('\n');
+  }
+
   /** computeHorizon に渡す標高関数 */
   sampler = (lat: number, lon: number, distance: number): number => {
     if (distance < 3_000) {

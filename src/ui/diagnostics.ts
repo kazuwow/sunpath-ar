@@ -240,7 +240,20 @@ export function renderDiagnostics(root: HTMLElement): void {
     const t0 = performance.now();
     const hz = computeHorizon({ lat: TEST_POINT.lat, lon: TEST_POINT.lon, groundElevation: ground.elevation, sampler: dem.sampler });
     const ms = Math.round(performance.now() - t0);
-    const lines = [`観測点の標高 ${fmt(ground.elevation, 1)} m（${ground.source.label}）＋目線1.5m、計算 ${ms} ms`, ''];
+    const near = computeHorizon({ lat: TEST_POINT.lat, lon: TEST_POINT.lon, groundElevation: ground.elevation, sampler: dem.sampler, minDistance: 20, azStep: 45 });
+    const lines = [
+      `観測点の標高 ${fmt(ground.elevation, 1)} m（${ground.source.label}）＋目線1.5m、計算 ${ms} ms`,
+      `近距離タイルでの観測点の標高 ${fmt(dem.near.sample(TEST_POINT.lat, TEST_POINT.lon), 1)} m`,
+      dem.stats(),
+      '',
+      '8方位の地平線（100m より先／20m から見た場合）:',
+      ...['北', '北東', '東', '南東', '南', '南西', '西', '北西'].map((n, i) => {
+        const a = horizonAt(hz, i * 45);
+        const ad = hz.distance[Math.round((i * 45) / hz.azStep)];
+        return `　${n} ${fmt(a, 1)}°（${fmt(ad / 1000, 2)} km）／ ${fmt(near.elevation[i], 1)}°（${fmt(near.distance[i] / 1000, 2)} km）`;
+      }),
+      '',
+    ];
     let matched = 0;
     for (const p of CHECK_PEAKS) {
       const { distance, azimuth } = distanceAndAzimuth(TEST_POINT.lat, TEST_POINT.lon, p.lat, p.lon);
@@ -252,12 +265,12 @@ export function renderDiagnostics(root: HTMLElement): void {
         Math.abs(diff) <= 0.3 && Math.abs(hzDist - distance) < 1500
           ? '○ 山頂が稜線になっている'
           : diff > 0.3
-            ? `× 手前の山（${fmt(hzDist / 1000, 1)} km先）に隠れる`
+            ? `× 手前の地形（${fmt(hzDist / 1000, 2)} km先）に隠れる`
             : '△ 一致しない';
       if (verdict.startsWith('○')) matched++;
       lines.push(
         `${p.name}（${p.elevation} m、${fmt(distance / 1000, 1)} km）`,
-        `　方位 ${fmt(azimuth, 1)}°、山頂の仰角 ${fmt(peakEl)}° / 地平線 ${fmt(h)}°（差 ${diff >= 0 ? '+' : ''}${fmt(diff)}°）`,
+        `　方位 ${fmt(azimuth, 1)}°、山頂の仰角 ${fmt(peakEl)}° / 地平線 ${fmt(h)}°（${fmt(hzDist / 1000, 2)} km先、差 ${diff >= 0 ? '+' : ''}${fmt(diff)}°）`,
         `　${verdict}`,
       );
     }

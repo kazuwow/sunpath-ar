@@ -26,7 +26,11 @@ export interface HorizonOptions {
   k?: number;
   /** 方位の刻み[°] */
   azStep?: number;
-  /** 最初のサンプル距離[m]（観測点自身の画素を拾わないため） */
+  /**
+   * 最初のサンプル距離[m]。これより近い地面は見ない。
+   * 足元の数十m は GPS の誤差（±10〜20m）や盛土・段差の影響が大きく、山の稜線ではないため。
+   * 近くの木や建物、段差はフェーズ2の「稜線なぞり」で扱う。
+   */
   minDistance?: number;
   bands?: DistanceBand[];
   /** 標高を返す関数。データがなければ NaN。distance は帯の切り替えに使う */
@@ -40,6 +44,8 @@ export interface Horizon {
   /** その仰角をつくった地点までの距離[m] */
   distance: Float32Array;
 }
+
+export const DEFAULT_MIN_DISTANCE = 100;
 
 export const DEFAULT_BANDS: DistanceBand[] = [
   { until: 3_000, step: 10 },
@@ -86,7 +92,7 @@ export function computeHorizon(o: HorizonOptions): Horizon {
 
   // 距離の並びは全方位で共通なので先に作る
   const dists: number[] = [];
-  let d = o.minDistance ?? 20;
+  let d = o.minDistance ?? DEFAULT_MIN_DISTANCE;
   for (const b of bands) {
     while (d <= b.until) {
       dists.push(d);

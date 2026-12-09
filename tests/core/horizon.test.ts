@@ -56,6 +56,14 @@ describe('computeHorizon', () => {
     expect(h.distance[3]).toBeLessThan(1_100);
   });
 
+  it('足元 100m 以内の段差は地平線に含めない（既定）', () => {
+    const sampler = (_lat: number, _lon: number, d: number) => (d < 60 ? 110 : 100);
+    const h = computeHorizon({ ...O, groundElevation: 100, sampler, azStep: 90 });
+    for (const v of h.elevation) expect(v).toBeLessThan(0);
+    const h20 = computeHorizon({ ...O, groundElevation: 100, sampler, azStep: 90, minDistance: 20 });
+    for (const v of h20.elevation) expect(v).toBeGreaterThan(10);
+  });
+
   it('無効値（NaN）は飛ばす', () => {
     const h = computeHorizon({ ...O, groundElevation: 100, sampler: () => Number.NaN, azStep: 90 });
     expect(Array.from(h.elevation)).toEqual([0, 0, 0, 0]);
