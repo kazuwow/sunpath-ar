@@ -2,6 +2,7 @@ import './style.css';
 import { renderAttribution } from './ui/attribution';
 import { renderDiagnostics } from './ui/diagnostics';
 import { renderLocationPanel, setPlace } from './ui/locationPanel';
+import { renderPvPanel } from './ui/pvPanel';
 import { renderSkyChart } from './ui/skyChart';
 import { renderSummary } from './ui/summary';
 import { renderYearChart } from './ui/yearChart';
@@ -18,6 +19,7 @@ function renderHome(): void {
   renderSkyChart(main);
   renderSummary(main);
   renderYearChart(main);
+  renderPvPanel(main);
   const p = store.get().place;
   void setPlace(p.name, p.lat, p.lon);
 }

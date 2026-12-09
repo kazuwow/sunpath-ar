@@ -1,0 +1,22 @@
+/* 太陽光発電シミュレーション（pvPanel.ts 専用） */
+.pv .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 8px; }
+.pv .grid2 label { margin: 0; }
+.pv .grid2 input, .pv .grid2 select { margin-top: 4px; }
+.pv h3 { font-size: 15px; margin: 18px 0 4px; }
+.pv .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.pv .kpi { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.pv .kpi .k { font-size: 12px; color: var(--muted); }
+.pv .kpi .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pv .kpi .v small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 2px; }
+.pv .kpi .s { font-size: 12px; color: var(--muted); }
+.pv .times td.num, .pv .times th.num { text-align: right; }
+.pv .times tr.worst td { color: var(--warn); }
+.pv .neg { color: var(--ng); }
+.pv .pos { color: var(--ok); }
+.pv .tip { font-size: 13px; margin: 6px 0 0; min-height: 1.6em; font-variant-numeric: tabular-nums; }
+.pv ul.assume { font-size: 12px; color: var(--muted); padding-left: 18px; margin: 6px 0 0; }
+.pv ul.assume li { margin: 2px 0; }
+.pv .seg { display: flex; gap: 6px; margin-top: 8px; }
+.pv .seg button { margin: 0; padding: 8px 4px; font-size: 13px; background: var(--line); color: var(--text); }
+.pv .seg button.on { background: var(--accent); color: #1b1200; }
+.pv .scroll { overflow-x: auto; }
