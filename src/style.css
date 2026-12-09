@@ -59,3 +59,4 @@ select { display: block; width: 100%; margin-top: 10px; padding: 10px; font-size
 .times tr.em td, .times tr.em th { color: var(--text); font-weight: 600; }
 .times tbody th { text-align: left; font-weight: 400; color: var(--muted); padding: 6px 4px; border-bottom: 1px solid var(--line); }
 .chart-title { margin: 14px 0 2px; font-size: 14px; font-weight: 600; }
+.paste { margin-top: 14px; }
